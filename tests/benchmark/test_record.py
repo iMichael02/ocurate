@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.analysis.calibration import CALIBRATION_POINTS
 from benchmark import record
+from benchmark.local_api import DEFAULT_ORIGIN, page_url, parse_origin
 from benchmark.metrics import Geometry
 from benchmark.pipeline import replay
 from benchmark.recording import load
@@ -32,18 +33,16 @@ def _payload():
     }
 
 
+FRONTEND = {"origin": DEFAULT_ORIGIN}
+
+
 @pytest.fixture
 def served(tmp_path):
 
     output = tmp_path / "data" / "p01.json"
-    frontend = tmp_path / "fe"
-    (frontend / "js").mkdir(parents=True)
-    (frontend / "js" / "a.js").write_text("export {}")
-    (frontend / ".env").write_text("secret")
-    (frontend / "package.json").write_text("{}")
-    app = record.create_app("p01", GEOMETRY, {"lighting": "dim"}, frontend, output)
+    app = record.create_app("p01", GEOMETRY, {"lighting": "dim"}, output)
 
-    return TestClient(app), output
+    return TestClient(app, headers=FRONTEND), output
 
 
 def test_a_posted_recording_is_saved_and_can_be_replayed(served):
@@ -88,7 +87,7 @@ def test_an_existing_file_is_not_replaced_without_overwrite(tmp_path):
 
     output = tmp_path / "p01.json"
     output.write_text("keep me")
-    client = TestClient(record.create_app("p01", GEOMETRY, {}, tmp_path, output))
+    client = TestClient(record.create_app("p01", GEOMETRY, {}, output), headers=FRONTEND)
 
     response = client.post("/recording", json=_payload())
 
@@ -137,24 +136,78 @@ def test_only_json_is_accepted(served):
     assert client.post("/recording", content="{}", headers={"content-type": "text/plain"}).status_code == 415
 
 
-def test_only_the_frontends_js_and_css_are_served(served):
+def test_the_config_is_served_and_no_pages_are(served):
 
     client, _ = served
 
-    assert client.get("/fe/js/a.js").status_code == 200
-    assert client.get("/fe/.env").status_code == 404
-    assert client.get("/fe/package.json").status_code == 404
-    assert client.get("/fe/js/../.env").status_code == 404
-    assert client.get("/fe/js/%2e%2e/.env").status_code == 404
+    config = client.get("/config")
+
+    assert config.json()["lines"] == ["read the texts", "with your eyes", "and count them"]
+    assert config.headers["access-control-allow-origin"] == DEFAULT_ORIGIN
+    assert client.get("/").status_code == 404
+    assert client.get("/recorder.js").status_code == 404
 
 
-def test_the_page_and_config_are_served(served):
+@pytest.mark.parametrize("origin", [
+    "http://evil.example",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",              # another origin than the configured one, although the same computer
+    "http://localhost:5173.evil.example",
+    "null",
+    None,                                 # no Origin header at all
+])
+def test_any_other_origin_is_refused_and_nothing_is_written(tmp_path, origin):
+
+    output = tmp_path / "p01.json"
+    headers = {} if origin is None else {"origin": origin}
+    client = TestClient(record.create_app("p01", GEOMETRY, {}, output), headers=headers)
+
+    posted = client.post("/recording", json=_payload())
+    config = client.get("/config")
+
+    assert posted.status_code == config.status_code == 403
+    assert "access-control-allow-origin" not in posted.headers
+    assert not output.exists()
+
+
+def test_a_preflight_is_answered_for_the_frontend_only(served):
 
     client, _ = served
+    asked = {"access-control-request-method": "POST", "access-control-request-headers": "content-type"}
 
-    assert "Gaze recorder" in client.get("/").text
-    assert client.get("/recorder.js").status_code == 200
-    assert client.get("/config").json()["lines"] == ["read the texts", "with your eyes", "and count them"]
+    allowed = client.options("/recording", headers=asked)
+    refused = client.options("/recording", headers={**asked, "origin": "http://evil.example"})
+
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == DEFAULT_ORIGIN
+    assert refused.status_code == 400
+    assert "access-control-allow-origin" not in refused.headers
+
+
+def test_another_local_origin_can_be_configured(tmp_path):
+
+    app = record.create_app("p01", GEOMETRY, {}, tmp_path / "p01.json", origin="http://localhost:3000")
+
+    assert TestClient(app, headers={"origin": "http://localhost:3000"}).get("/config").status_code == 200
+    assert TestClient(app, headers=FRONTEND).get("/config").status_code == 403
+
+
+def test_the_origin_must_be_on_this_computer():
+
+    assert parse_origin("http://localhost:5173/") == DEFAULT_ORIGIN
+    assert parse_origin("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
+    for bad in ["*", "localhost:5173", "http://evil.example", "http://localhost.evil.example",
+                "http://user@localhost:5173", "http://localhost:5173/benchmark", "ftp://localhost",
+                "http://localhost:port"]:
+        with pytest.raises(ValueError):
+            parse_origin(bad)
+
+
+def test_the_page_address_names_the_server_only_for_another_port():
+
+    assert page_url(DEFAULT_ORIGIN, "recorder.html", 8765, 8765) == f"{DEFAULT_ORIGIN}/benchmark/recorder.html"
+    assert page_url(DEFAULT_ORIGIN, "timing.html", 9000, 8766).endswith(
+        "/benchmark/timing.html?server=http://localhost:9000")
 
 
 def test_quality_warnings_flag_a_missing_face_and_thin_targets():
@@ -189,3 +242,5 @@ def test_the_cli_refuses_without_consent_or_with_a_name_like_id(tmp_path):
         record.main(base)
     with pytest.raises(SystemExit, match="pseudonym"):
         record.main(["--learner", "Jane Doe", *base[2:], "--consent"])
+    with pytest.raises(SystemExit, match="origin"):
+        record.main([*base, "--consent", "--origin", "http://evil.example"])

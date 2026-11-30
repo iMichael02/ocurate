@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from benchmark import browser_timing
+from benchmark.local_api import DEFAULT_ORIGIN
 
 
 def _summary():
@@ -15,14 +16,12 @@ def _summary():
 
 
 @pytest.fixture
-def served(tmp_path):
+def served():
 
-    (tmp_path / "js").mkdir()
-    (tmp_path / "js" / "a.js").write_text("export {}")
-    (tmp_path / ".env").write_text("secret")
     reports = []
+    app = browser_timing.create_app(report=reports.append)
 
-    return TestClient(browser_timing.create_app(tmp_path, report=reports.append)), reports
+    return TestClient(app, headers={"origin": DEFAULT_ORIGIN}), reports
 
 
 def test_a_valid_summary_is_reported_as_one_json_line(served):
@@ -59,11 +58,19 @@ def test_extra_top_level_fields_are_dropped_not_reported(served):
     assert "landmarks" not in reports[0]
 
 
-def test_pages_and_only_the_frontends_js_and_css_are_served(served):
+def test_a_result_from_any_other_origin_is_refused(served):
+
+    client, reports = served
+
+    response = client.post("/result", json=_summary(), headers={"origin": "http://evil.example"})
+
+    assert response.status_code == 403
+    assert reports == []
+
+
+def test_no_pages_are_served(served):
 
     client, _ = served
 
-    assert "Browser timing" in client.get("/").text
-    assert client.get("/timing.js").status_code == 200
-    assert client.get("/fe/js/a.js").status_code == 200
-    assert client.get("/fe/.env").status_code == 404
+    assert client.get("/").status_code == 404
+    assert client.get("/timing.js").status_code == 404

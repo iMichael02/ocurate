@@ -20,7 +20,7 @@ The code is the `app` package. `tests/` mirrors it.
 - `app/analysis/` — pure gaze and reading-analysis logic (no I/O)
 - `app/passages/` — Passage model and its MySQL store
 - `app/schemas/` — Pydantic request, response and protocol schemas
-- `benchmark/` — offline gaze-accuracy benchmark and its recording script `benchmark/record.py` (not part of the service); see docs/gaze-benchmark.md
+- `benchmark/` — offline gaze-accuracy benchmark and its local recording and timing servers (not part of the service). Their browser pages live in `ocurate-fe`; keep HTML, CSS and JavaScript out of this repo. See docs/gaze-benchmark.md
 - `docs/` — architecture, protocol and ADRs
 
 Modules:

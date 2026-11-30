@@ -69,18 +69,21 @@ so replay runs the real feature code.
 
 ### Recording a Learner
 
-`benchmark/record.py` is the recording script. It serves a small page on `127.0.0.1` that reuses the frontend's
-own `face-tracker.js` (from `--frontend`, default `../ocurate-fe`, not modified), so frames are exactly what the
-service receives, eye centres included (one recording serves v1 and v2). The page runs the 16 Calibration dots
-with the web interface's timings, then moves a cue dot over each non-blank Cell of the Passage in reading order
-(`--dwell-ms`, `--passes`). The truth is the cue's Cell centre. The server computes targets and truth from the
-grid and the Layout, so the page cannot misreport them.
+Recording takes both repos. This one holds the server, `benchmark/record.py`; the web interface repo
+(`ocurate-fe`) holds the page, `benchmark/recorder.html`. The page uses the frontend's own `face-tracker.js`, so
+frames are exactly what the service receives, eye centres included (one recording serves v1 and v2). It runs the 16
+Calibration dots with the web interface's timings, then moves a cue dot over each non-blank Cell of the Passage in
+reading order (`--dwell-ms`, `--passes`). The truth is the cue's Cell centre. The server computes targets and truth
+from the grid and the Layout, so the page cannot misreport them. This repo holds no browser code.
+
+Start the server here, then `npm run dev` in `ocurate-fe`, then open the page:
 
 ```
 venv/bin/python -m benchmark.record --learner p07 --consent --screen-cm 34.4x19.4 --distance-cm 60 \
     --condition lighting=dim --condition glasses=yes --condition distance=near \
     --condition webcam=hd --condition head=still
-# open http://localhost:8765 in the Learner's browser, enable the camera, start
+# in ocurate-fe: npm run dev
+# open http://localhost:5173/benchmark/recorder.html in the Learner's browser, enable the camera, start
 ```
 
 - `--consent` is required and states that the Learner gave written consent. `--learner` is a pseudonym (letters,
@@ -92,9 +95,64 @@ venv/bin/python -m benchmark.record --learner p07 --consent --screen-cm 34.4x19.
   `benchmark/data/<learner>.json` with mode 0600. It refuses to overwrite without `--overwrite`, never logs a
   request body, and saves one Learner per run. Weak recordings (few frames with a face) are saved with warnings.
 - It needs the internet once per run, because the frontend loads MediaPipe and its face model from a CDN.
+- The two servers and their pages are separate processes: see the HTTP contract below.
 - Record the condition values you intend to compare (`lighting=good|dim`, `glasses=no|yes`,
   `distance=near|far`, `webcam=...`, `head=still|moving`). The adoption rule needs at least 3 Learners per
   subgroup before a subgroup can veto a candidate.
+
+## HTTP contract
+
+The source of truth for what the frontend's benchmark pages send. Change it here first.
+
+| Server (this repo) | Default port | Page (`ocurate-fe`) |
+|---|---|---|
+| `python -m benchmark.record` | 8765 | `benchmark/recorder.html` |
+| `python -m benchmark.browser_timing` | 8766 | `benchmark/timing.html` |
+
+**Access.** Both listen on `127.0.0.1` only. They answer a request only when its `Origin` header equals `--origin`
+(default `http://localhost:5173`; it must be on `localhost` or `127.0.0.1`). Any other origin, and a request with no
+`Origin`, gets `403`. CORS allows `GET` and `POST` with `Content-Type` for that origin. The servers serve no pages
+or files. A page uses `http://localhost:<default port>` unless its query has `?server=`, which must be an `http`
+address on this computer. POST bodies must be `application/json` (`415` otherwise) and are size limited (`413`).
+
+### `GET /config` (recorder)
+
+```json
+{"learner": "p07", "lines": ["read the texts", "..."], "dwell_ms": 1000, "passes": 1, "output": "p07.json"}
+```
+
+### `POST /recording` (recorder, at most 64 MiB)
+
+```json
+{
+  "cells": [{"row": 0, "col": 0, "x": 0.08, "y": 0.25, "w": 0.06, "h": 0.15}],
+  "calibration": [{"target": 0, "frame": {"t": 1000.0, "iris": [], "eye_corners": [], "nose": {}, "matrix": []}}],
+  "reading": [{"row": 0, "col": 0, "frame": null}]
+}
+```
+
+- `cells`: the Cell Layout, as in the WebSocket `layout` message: every Cell of the Passage once.
+- `target`: the Calibration point's index, 0 to 15, row by row.
+- `row`, `col`: the Cell the cue was on.
+- `frame`: the fields of a protocol `frame` message ([websocket-protocol.md](./websocket-protocol.md)) without `type`
+  or `target`, or `null` when no face was found. `t` strictly increases over `calibration` then `reading`.
+
+Saved (`200`): `{"saved": true, "file": "p07.json", "calibration_frames": 480, "reading_frames": 1000, "warnings": []}`.
+Refused: `{"saved": false, "reason": "..."}` with `422` (invalid payload) or `409` (the file exists). A second post
+after a save gets `409` with `{"detail": "..."}`. A reason never contains landmark values.
+
+### `POST /result` (timing, at most 16 KiB)
+
+```json
+{
+  "without_centres": {"n": 200, "median_ms": 11.4, "p95_ms": 12.7, "mean_ms": 11.5},
+  "with_centres": {"n": 200, "median_ms": 17.8, "p95_ms": 19.1, "mean_ms": 17.9},
+  "no_face": 0, "frames": 440, "achieved_fps": 28.4, "user_agent": "...", "cores": 12
+}
+```
+
+Each group has exactly those four numbers. Unknown top-level fields are dropped. `200` answers `{"ok": true}`;
+an invalid summary gets `422`.
 
 ## Results (2026-11-17)
 

@@ -1,26 +1,26 @@
 """Measures the browser's per-frame cost for REQ-03: the frontend's own `detect()` without and with eye centres.
 
     venv/bin/python -m benchmark.browser_timing
-    # open http://localhost:8766 in the browser and machine the client will use, enable the camera, start
+    # serve ocurate-fe (npm run dev), open http://localhost:5173/benchmark/timing.html in the browser and on the
+    # machine the client will use, enable the camera, start
 
-The page needs a real face in view, because the cost depends on it. It runs the frontend's `detect()` at the
+This is the server half; the page is in the web interface repo (ocurate-fe, benchmark/timing.html). The page needs a real face in view, because the cost depends on it. It runs the frontend's `detect()` at the
 frontend's frame rate cap, alternating frames without and with eye centres so drift hits both equally, and posts
 a summary of timings (numbers only) to this server, which prints it as one JSON line. Nothing else is sent,
-stored or logged: no landmarks, no images, no frames. Listens on 127.0.0.1 only. Dev tool, not part of the service.
+stored or logged: no landmarks, no images, no frames. Listens on 127.0.0.1 only and answers only the frontend's
+origin (`--origin`). Dev tool, not part of the service.
 """
 
 import argparse
 import json
 import math
-from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import HTTPException, Request
 
-from benchmark.record import serve_frontend
+from benchmark.local_api import DEFAULT_ORIGIN, create_local_app, page_url, parse_origin
 
-PAGE_DIRECTORY = Path(__file__).parent / "timing_page"
+DEFAULT_PORT = 8766
 GROUPS = ("without_centres", "with_centres")
 FIELDS = ("n", "median_ms", "p95_ms", "mean_ms")
 MAX_BODY_BYTES = 16 * 1024
@@ -53,20 +53,10 @@ def validate_summary(data):
             "user_agent": str(data.get("user_agent", ""))[:200], "cores": data.get("cores")}
 
 
-def create_app(frontend, report=print):
+def create_app(report=print, origin=DEFAULT_ORIGIN):
     """The timing server. `report` receives each validated summary (it prints a JSON line by default)."""
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-
-    @app.get("/")
-    def page():
-        return FileResponse(PAGE_DIRECTORY / "index.html", headers={"Cache-Control": "no-store"})
-
-    @app.get("/timing.js")
-    def script():
-        return FileResponse(PAGE_DIRECTORY / "timing.js", headers={"Cache-Control": "no-store"})
-
-    serve_frontend(app, frontend)
+    app = create_local_app(origin)
 
     @app.post("/result")
     async def result(request: Request):
@@ -90,15 +80,19 @@ def create_app(frontend, report=print):
 def main(argv=None):
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--frontend", default=str(Path(__file__).resolve().parents[2] / "ocurate-fe"))
-    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--origin", default=DEFAULT_ORIGIN,
+                        help=f"where the frontend is served from (default: {DEFAULT_ORIGIN})")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
 
-    if not Path(args.frontend, "js", "camera", "face-tracker.js").is_file():
-        raise SystemExit(f"--frontend {args.frontend!r} is not the ocurate-fe folder")
+    try:
+        origin = parse_origin(args.origin)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
 
-    print(f"Open http://localhost:{args.port} in the browser the client will use (a face in view).", flush=True)
-    uvicorn.run(create_app(args.frontend, report=lambda line: print(line, flush=True)), host="127.0.0.1",
+    print("Serve the frontend (npm run dev in ocurate-fe), then open this in the browser the client will use:")
+    print(f"  {page_url(origin, 'timing.html', args.port, DEFAULT_PORT)}", flush=True)
+    uvicorn.run(create_app(report=lambda line: print(line, flush=True), origin=origin), host="127.0.0.1",
                 port=args.port, access_log=False, log_level="warning")
 
 

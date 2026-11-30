@@ -5,19 +5,20 @@
         --condition lighting=dim --condition glasses=yes --condition distance=near \\
         --condition webcam=hd --condition head=still
 
-Then open http://localhost:8765 in the browser the Learner will use, and follow the page. It runs the same
-Calibration dots as the web interface, then shows a cue dot on each Cell of the Passage in reading order, so
-the true gaze point is known instead of assumed. Landmarks come from the frontend's own `face-tracker.js`
-(served from `--frontend`, default ../ocurate-fe), so the frames are exactly what the service would receive.
+This is the server half. The page is in the web interface repo (ocurate-fe, benchmark/recorder.html): serve that
+repo with `npm run dev`, then open http://localhost:5173/benchmark/recorder.html in the browser the Learner will
+use, and follow the page. It runs the same Calibration dots as the web interface, then shows a cue dot on each
+Cell of the Passage in reading order, so the true gaze point is known instead of assumed. Landmarks come from the
+frontend's own `face-tracker.js`, so the frames are exactly what the service would receive.
 
 The browser keeps everything in memory and posts one recording at the end; this script validates it with the
 service's own schemas and writes `benchmark/data/<learner>.json` (docs/gaze-benchmark.md, "Recordings").
 
 Privacy (REQ-04). A recording is personal data: face landmarks. Record only with written consent, from a
 separate recording session and never from a live Session. `--consent` states that you have it. Use a
-pseudonymous learner id (no name). The server listens on 127.0.0.1 only, never logs a request body, writes
-nothing but the one recording file (mode 0600, refuses to overwrite without --overwrite) and
-is not part of the service image.
+pseudonymous learner id (no name). The server listens on 127.0.0.1 only, answers only the frontend's origin
+(`--origin`), never logs a request body, writes nothing but the one recording file (mode 0600, refuses to
+overwrite without --overwrite) and is not part of the service image.
 """
 
 import argparse
@@ -29,25 +30,25 @@ import sys
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.analysis.calibration import CALIBRATION_POINTS
 from app.passages.passage import build_default_passage
 from app.schemas import protocol
 from benchmark import recording as recording_io
+from benchmark.local_api import DEFAULT_ORIGIN, create_local_app, page_url, parse_origin
 from benchmark.metrics import Geometry
 from benchmark.recording import Recording
 
-PAGE_DIRECTORY = Path(__file__).parent / "recorder_page"
 DATA_DIRECTORY = Path(__file__).parent / "data"
 MAX_BODY_BYTES = 64 * 1024 * 1024
+DEFAULT_PORT = 8765
 LEARNER_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 CONDITION_KEY = re.compile(r"[a-z_]{1,24}")
 FRAME_FIELDS_PER_POINT = 20         # what the service needs on the last point; used only for a warning
 MIN_FACE_SHARE = 0.7                # below this the recording is saved but flagged
-FRONTEND_PREFIXES = ("js/", "css/")
 
 
 class RecordingRejected(ValueError):
@@ -178,43 +179,14 @@ def quality_warnings(recording):
     return warnings
 
 
-def serve_frontend(app, frontend):
-    """Adds `GET /fe/<path>` to `app`: the frontend's own js/ and css/ files, read-only. Shared with
-    benchmark/browser_timing.py."""
+def create_app(learner, geometry, conditions, output, overwrite=False, dwell_ms=1000, passes=1,
+               origin=DEFAULT_ORIGIN):
+    """The recorder server. `output` is the file to write, `origin` the frontend's."""
 
-    frontend = Path(frontend).resolve()
-
-    @app.get("/fe/{path:path}")
-    def frontend_file(path: str):
-        # Only the frontend's js/ and css/ folders: no dotfiles, node_modules or anything else.
-        full = (frontend / path).resolve()
-        allowed = path.startswith(FRONTEND_PREFIXES) and full.is_relative_to(frontend) and full.is_file() \
-            and not any(part.startswith(".") for part in Path(path).parts)
-        if not allowed:
-            raise HTTPException(404)
-        return FileResponse(full, headers={"Cache-Control": "no-store"})
-
-
-def create_app(learner, geometry, conditions, frontend, output, overwrite=False, dwell_ms=1000, passes=1):
-    """The recorder server. `frontend` is the ocurate-fe folder, `output` the file to write."""
-
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = create_local_app(origin)
     output = Path(output)
     passage = build_default_passage()
     saved = {"done": False}
-
-    def static(path):
-        return FileResponse(path, headers={"Cache-Control": "no-store"})
-
-    @app.get("/")
-    def page():
-        return static(PAGE_DIRECTORY / "index.html")
-
-    @app.get("/recorder.js")
-    def script():
-        return static(PAGE_DIRECTORY / "recorder.js")
-
-    serve_frontend(app, frontend)
 
     @app.get("/config")
     def config():
@@ -266,13 +238,13 @@ def parse_args(argv=None):
     parser.add_argument("--distance-cm", type=float, required=True, help="eye-to-screen distance in cm")
     parser.add_argument("--condition", action="append", default=[], metavar="KEY=VALUE",
                         help="lighting, glasses, distance, webcam, head... (repeatable)")
-    parser.add_argument("--frontend", default=str(Path(__file__).resolve().parents[2] / "ocurate-fe"),
-                        help="the ocurate-fe folder (default: next to this repo)")
+    parser.add_argument("--origin", default=DEFAULT_ORIGIN,
+                        help=f"where the frontend is served from (default: {DEFAULT_ORIGIN})")
     parser.add_argument("--data", default=str(DATA_DIRECTORY), help="where to write the recording")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--dwell-ms", type=int, default=1000, help="time the cue stays on each Cell")
     parser.add_argument("--passes", type=int, default=1, help="how many times to read the Passage")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
 
     return parser.parse_args(argv)
 
@@ -285,14 +257,13 @@ def main(argv=None):
         sys.exit("Refusing to record: pass --consent only once this Learner has given written consent.")
     if not LEARNER_ID.fullmatch(args.learner):
         sys.exit("--learner must be 1-32 letters, digits, - or _ (a pseudonym, not a name)")
-    if not Path(args.frontend, "js", "camera", "face-tracker.js").is_file():
-        sys.exit(f"--frontend {args.frontend!r} is not the ocurate-fe folder")
     if not (args.distance_cm > 0 and args.dwell_ms >= 400 and args.passes >= 1):
         sys.exit("--distance-cm must be positive, --dwell-ms at least 400, --passes at least 1")
 
     try:
         width, height = parse_screen(args.screen_cm)
         conditions = parse_conditions(args.condition)
+        origin = parse_origin(args.origin)
     except ValueError as error:
         sys.exit(str(error))
 
@@ -300,10 +271,11 @@ def main(argv=None):
     if output.exists() and not args.overwrite:
         sys.exit(f"{output} exists; use --overwrite to replace it")
 
-    app = create_app(args.learner, Geometry(width, height, args.distance_cm), conditions, args.frontend, output,
-                     args.overwrite, args.dwell_ms, args.passes)
+    app = create_app(args.learner, Geometry(width, height, args.distance_cm), conditions, output,
+                     args.overwrite, args.dwell_ms, args.passes, origin)
 
-    print(f"Open http://localhost:{args.port} in the browser the Learner will use (fullscreen, F11).")
+    print("Serve the frontend (npm run dev in ocurate-fe), then open this in the browser the Learner will use:")
+    print(f"  {page_url(origin, 'recorder.html', args.port, DEFAULT_PORT)}")
     print(f"Writes {output}. Personal data: keep it out of git and delete it when the consent period ends.")
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False, log_level="warning")
 
