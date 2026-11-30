@@ -3,6 +3,8 @@ scikit-learn
 fastapi
 pydantic>=2
 uvicorn[standard]
+websockets>=15
+codecarbon>=3.3,<4
 httpx
 pytest
 SQLAlchemy>=2

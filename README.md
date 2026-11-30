@@ -162,3 +162,15 @@ Reading starts only when a fixation lands on the first Cell (top left), and unti
 | `mean_max_abs_z` | The average, over frames, of each frame's largest distance. |
 | `worst_feature_group` | Which part of the feature vector most often had the largest distance: `iris`, `eye_openness` or `eye_centre`: the groups the model uses (head pose and face position are left out, see `MODEL_FEATURE_GROUPS`). `None` if no frame went out of range. `eye_centre` here means the browser's eye-centre estimate is jittery or jumping, for example from glasses reflections or poor lighting. |
 | `reading_started` | `True` once the first Cell was fixated. |
+
+## Energy per Session
+
+`benchmark/energy.py` measures the service-side energy of a completed Session with [CodeCarbon](https://docs.codecarbon.io/) and, given a grid intensity, converts it to gCO₂e. It plays scripted Sessions, with synthetic frames, against a running service:
+
+```
+set -a; . ./.env; set +a
+docker compose up -d --build --wait
+venv/bin/python -m benchmark.energy --grid-intensity 50 --output energy.json   # about 9 minutes with the defaults
+```
+
+`--grid-intensity` is in gCO₂e per kWh; use the figure for the grid the service runs on. Real readings need access to the CPU's RAPL energy counters. The Learner's device, the network and manufacturing are not covered, so the result is not a full Software Carbon Intensity score. Read the script's docstring for the setup and limits before quoting a figure.
