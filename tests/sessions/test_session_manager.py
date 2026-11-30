@@ -16,6 +16,8 @@ from tests.fake_clock import FakeClock
 
 PASSAGE = Passage(["ab", "cd"])
 LAST_POINT = len(CALIBRATION_POINTS) - 1
+# Attributes that logging fills from the clock.
+CLOCK_ATTRIBUTES = {"created", "msecs", "relativeCreated", "asctime"}
 
 
 # --- helpers ------------------------------------------------------------------
@@ -1084,9 +1086,10 @@ def test_the_error_is_not_logged(held_out_residuals, session_log):
 
     ready_status(started(version=3))
     text = " ".join(record.getMessage() for record in session_log)
-    # Structured fields travel as record attributes, so look at those too.
+    # Structured fields travel as record attributes, so look at those too. Not the clock ones: their
+    # digits differ on every run and can spell out the figure by chance (msecs=313.0).
     everything = text + " " + " ".join(f"{key}={value}" for record in session_log
-                                        for key, value in vars(record).items())
+                                        for key, value in vars(record).items() if key not in CLOCK_ATTRIBUTES)
 
     assert "calibration_judged" in text
     assert "13.0" not in everything
