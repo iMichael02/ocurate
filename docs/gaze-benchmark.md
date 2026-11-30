@@ -9,7 +9,7 @@ part of the service image and the service never imports it.
 | Item | State |
 |---|---|
 | Metric, harness, split, candidate switches, tests | Done |
-| Recording script (`benchmark/record.py`) | Done. Used with a real camera for the recordings below |
+| Recording script (`benchmark/record.py`) | Done. The recordings below were made with a real camera and the earlier page, which this repo served. The page now in `ocurate-fe` has not been run with a real camera |
 | Recordings of real Learners | **One Learner, five sessions** (`p02`, 2026-11-17). No other people are available |
 | Baseline numbers | Measured on that one Learner (see Results). Not a population baseline |
 | Threshold in QUALITY.md (REQ-06) | **Not set.** One Learner cannot set it |
@@ -280,9 +280,9 @@ cohort and nothing else.
 3. **Re-run the candidates** on those recordings (`venv/bin/python -m benchmark.run --data benchmark/data`).
    `clip-to-screen` is the one to watch.
 4. **Browser time per frame (REQ-03).** Measured 2026-11-17 with `venv/bin/python -m benchmark.browser_timing`
-   (Chrome 157, Linux, 12 cores): `detect()` median 11.4 ms without eye centres, 17.8 ms with (p95 19.1 ms).
+   and the earlier page, before it moved to `ocurate-fe` (Chrome 157, Linux, 12 cores): `detect()` median 11.4 ms without eye centres, 17.8 ms with (p95 19.1 ms).
    The 33 ms median limit holds; the eye centres add 6.4 ms against a 3 ms limit, so that part fails. Left to do:
-   find why it is far above the 0.51 ms per crop seen in Node, and repeat on the client's laptop. The recorder's
+   find why it is far above the 0.51 ms per crop seen in Node, and repeat with the new page and on the client's laptop. The recorder's
    20 to 24 fps is probably the frontend's frame cap skipping frames on a 60 Hz display, not processing time
    (untested), and would be fixed in the frontend.
 5. **A model with a better eye representation** (pretrained backbone fine-tuned on calibration, ADR 0001), as a
