@@ -85,7 +85,7 @@ Week of 26/10 — Current planning week
 - Found: v2 eye-centre features (`eye_features.py`) have no stored-value golden test, so REQ-01 is covered for the v1 vector and the eye-centre algorithm only. The REQ-05 evidence is out of date, since `ws_api.py` and its tests now exist.
 - Not done: no end-to-end Session run (REQ-05), no browser timing re-measure (REQ-03), no network-panel check (REQ-04).
 - Shown to client: _to be filled in by the team before Friday's demo._
-- Next: add a golden test for the v2 vector, run the real-service Session and update REQ-05, and check the eye-centre cost (REQ-03).
+- Next: add a golden test for the v2 vector, run the real-service Session and update REQ-05, and measure `detect()` in the browser.
 
 ### Week of 16/11
 
