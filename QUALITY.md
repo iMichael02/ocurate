@@ -50,10 +50,10 @@
 
 | ID     | Verification method | Pass criterion | When | Owner | Result | Evidence |
 | ------ | ------------------- | -------------- | ---- | ----- | ------ | -------- |
-| REQ-01 | **Golden-value tests.** Compare the computed features with vectors recorded from the reference implementation (`tests/analysis/test_eye_features.py`, `test/eye-centre.test.js`). | Every case within the REQ-01 tolerances. | Automatic | Backend / frontend dev | ✅ | `pytest` 543 and `npm test` 40 passed, 2026-11-12. Gap: the v2 eye-centre features have no stored-value test. |
-| REQ-02 | **Unit tests.** Feed bad landmarks or matrix, run Calibration with 11 vs 12 targets, with a missing row or column, and with a retry. | All tests pass. | Automatic | Backend dev | ✅ | `pytest` 543 passed, 2026-11-12. |
-| REQ-03 | **Browser benchmark.** Time `detect()` with and without eye centres over 100 frames. | Median within the REQ-03 thresholds. | Each sprint | Frontend dev | ⚠️ | Dev machine, before optimisation: 15.2 → 23.1 ms. Now 0.51 ms per crop (Node). Browser not re-measured. |
-| REQ-04 | **Network and log inspection.** Check the browser network panel during one Session, and run `tests/test_log_setup.py`. | Only protocol fields are sent, and no landmarks appear in logs. | Before demo | Whole team | ⚠️ | Log tests pass (re-run 2026-11-12). Network check not run. |
+| REQ-01 | **Golden-value tests.** Compare the computed features with vectors recorded from the reference implementation (`tests/analysis/test_eye_features.py`, `test/eye-centre.test.js`). | Every case within the REQ-01 tolerances. | Automatic | Backend / frontend dev | ✅ | `pytest` 576 and `npm test` 60 passed on the last commits of the week of 16/11 (`0fde80a`, `ocurate-fe` `7e4f17b`), run 2026-11-30. Gap: the v2 eye-centre features have no stored-value test. |
+| REQ-02 | **Unit tests.** Feed bad landmarks or matrix, run Calibration with 11 vs 12 targets, with a missing row or column, and with a retry. | All tests pass. | Automatic | Backend dev | ✅ | `pytest` 576 passed on `0fde80a` (week of 16/11), run 2026-11-30. |
+| REQ-03 | **Browser benchmark.** Time `detect()` with and without eye centres over 100 frames. | Median within the REQ-03 thresholds. | Each sprint | Frontend dev | ⚠️ | Measured 2026-11-17 (Chrome 157, Linux, 12 cores, 200 frames each, face in view): `detect()` median 11.4 ms without eye centres, 17.8 ms with (p95 19.1 ms). **Median ≤ 33 ms passes. Eye centres add 6.4 ms, over the ≤ 3 ms limit.** One machine, not the client's laptop. The measuring tool is in ocurate #26, not merged. |
+| REQ-04 | **Network and log inspection.** Check the browser network panel during one Session, and run `tests/test_log_setup.py`. | Only protocol fields are sent, and no landmarks appear in logs. | Before demo | Whole team | ⚠️ | Log tests pass on `0fde80a`, run 2026-11-30, including one that the calibration error is not logged. Network check not run. |
 | REQ-05 | **End-to-end run.** Run frontend and backend together through one full Session, with mock mode off. | Session ends `completed` with 0 protocol errors. | Before integration demo | Whole team | ⏳ Not run yet | Not run. The old note "WebSocket endpoint not written yet" is out of date: `ws_api.py` and its tests now exist (see §3). |
 
 > Status: ⏳ not run yet · ✅ pass · ⚠️ partial · ❌ fail (say what you'll do about it in §3)
@@ -84,6 +84,17 @@ Week of 26/10 — Current planning week
 - Not done: no end-to-end Session run (REQ-05), no browser timing re-measure (REQ-03), no network-panel check (REQ-04).
 - Shown to client: _to be filled in by the team before Friday's demo._
 - Next: add a golden test for the v2 vector, run the real-service Session and update REQ-05, and measure `detect()` in the browser.
+
+### Week of 16/11
+
+- Added: gaze accuracy in every Session (protocol v3, ocurate #27 and ocurate-fe #13, merged 19/11): the Learner sees a held-out calibration error after Calibration and in the results, with an optional mouse cursor check. The service neither stores nor logs the figure.
+- Changed: run instructions and live-mode troubleshooting in both READMEs, scrolling start screen and reading-order hint (#25, ocurate-fe #11); frontend JavaScript split into modules (ocurate-fe #12); §1 and §2 reworded (#24).
+- Checked: on the week's last commits, run 2026-11-30: `pytest` 576 passed, `npm test` 60 passed, `ruff` passed. CI passed on both commits.
+- Measured, in ocurate #26 (open, not merged): offline gaze benchmark on one Learner, five sessions. Baseline cell accuracy 19.2 %, error about 3.8°, and none of 16 candidates improves it reliably. It proposes REQ-06 (gaze accuracy), with no threshold yet.
+- Failed: REQ-03 eye centres add 6.4 ms against a 3 ms limit; the 33 ms median limit passes.
+- Not done: no full real-service Session recorded (REQ-05), no network-panel check (REQ-04), no golden test for the v2 vector (REQ-01).
+- Shown to client: _to be filled in by the team._
+- Next: run the real-service Session and update REQ-05, add the v2 golden test, reduce the eye-centre cost, and review #26.
 
 ## 4. Data & confidentiality rules
 
