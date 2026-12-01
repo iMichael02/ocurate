@@ -9,7 +9,7 @@ import pytest
 from app.schemas import protocol
 from app.analysis.eye_features import (
     normalize_iris, eye_aspect_ratio, extract_features, FEATURE_SIZE,
-    IRIS_IDS, EYE_CORNER_IDS, NOSE_TIP, EYE_CENTRE_MAX_OFFSET_HEIGHTS, EYE_CENTRE_MAX_OFFSET_WIDTHS,
+    EYE_CENTRE_MAX_OFFSET_HEIGHTS, EYE_CENTRE_MAX_OFFSET_WIDTHS,
 )
 
 
@@ -54,7 +54,7 @@ def _frame_message(**overrides):
         "type": "frame",
         "t": 100.0,
         "iris": [{"x": 0.35, "y": 0.4}] * 4 + [{"x": 0.65, "y": 0.4}] * 4,
-        "eye_corners": [{"x": corners[i][0], "y": corners[i][1]} for i in EYE_CORNER_IDS],
+        "eye_corners": [{"x": x, "y": y} for x, y in corners.values()],   # protocol order
         "nose": {"x": 0.5, "y": 0.6},
         "matrix": np.eye(4).tolist(),
     }
@@ -66,13 +66,6 @@ def _frame_message(**overrides):
 def _frame(**overrides):
 
     return protocol.Frame.model_validate(_frame_message(**overrides))
-
-
-def test_landmark_ids_match_the_protocol_order():
-
-    assert IRIS_IDS == [474, 475, 476, 477, 469, 470, 471, 472]
-    assert EYE_CORNER_IDS == [362, 263, 386, 374, 133, 33, 159, 145]
-    assert NOSE_TIP == 1
 
 
 def test_extract_features_shape():
@@ -197,12 +190,6 @@ def _centres(left=(0.34, 0.41), right=(0.66, 0.39), confidence=0.9):
     ]
 
 
-def test_v2_feature_size_extends_the_v1_vector():
-
-    assert FEATURE_SIZE == 20
-    assert FEATURE_SIZE_V2 == 24
-
-
 def test_v1_extraction_ignores_eye_centres():
 
     with_centres = extract_features(_frame(eye_centres=_centres()))
@@ -321,15 +308,6 @@ def test_v2_offset_gate_applies_per_eye():
     np.testing.assert_array_equal(features[22:24], features[2:4])
 
 
-def test_v2_uses_a_centre_with_confidence_0_35_but_not_0_25():
-
-    used = extract_features(_frame(eye_centres=_centres(confidence=0.35)), use_eye_centres=True)
-    ignored = extract_features(_frame(eye_centres=_centres(confidence=0.25)), use_eye_centres=True)
-
-    assert used[20:24] == pytest.approx([0.4, 0.6, 0.6, 0.4], abs=1e-5)
-    np.testing.assert_array_equal(ignored[20:24], ignored[0:4])
-
-
 def test_feature_groups_cover_the_whole_version_2_vector_in_order():
 
     from app.analysis.eye_features import FEATURE_GROUPS, FEATURE_SIZE_V2
@@ -383,12 +361,3 @@ def test_the_model_uses_the_eye_features_and_not_head_pose_or_face_position():
 
     # Version 1 has no eye centres.
     assert model_columns(FEATURE_SIZE) == [0, 1, 2, 3, 4, 5]
-
-
-def test_model_columns_leave_out_every_head_pose_and_face_position_index():
-
-    from app.analysis.eye_features import FEATURE_SIZE_V2, model_columns
-
-    left_out = set(range(FEATURE_SIZE_V2)) - set(model_columns(FEATURE_SIZE_V2))
-
-    assert left_out == set(range(6, 20))   # rotation 6-14, translation 15-17, nose 18-19

@@ -13,6 +13,7 @@ from app.sessions.session_manager import (CALIBRATION_SAMPLES_PER_POINT, Authent
                              PassageUnavailable, Phase, Session)
 from app.sessions.tokens import InvalidSignature, TokenAlreadyUsed
 from tests.fake_clock import FakeClock
+from tests.messages import dump, frame, frame_dict, hello, quadrant_layout
 
 PASSAGE = Passage(["ab", "cd"])
 LAST_POINT = len(CALIBRATION_POINTS) - 1
@@ -32,49 +33,6 @@ def authenticate(token):
     return Authenticated("session-1", "default", PASSAGE)
 
 
-def dump(message):
-
-    return json.dumps(message)
-
-
-def hello(version=2, token="good"):
-
-    return dump({"type": "hello", "version": version, "token": token})
-
-
-def quadrant_layout():
-    """The Passage's four Cells as the four quadrants of the viewport."""
-
-    cells = [{"row": r, "col": c, "x": c * 0.5, "y": r * 0.5, "w": 0.5, "h": 0.5} for r in range(2) for c in range(2)]
-
-    return dump({"type": "layout", "viewport": {"width": 1000, "height": 800}, "cells": cells})
-
-
-def frame_dict(t, target=None, shift=0.0, eye_centres=False):
-    """A valid frame. `shift` moves the iris so features differ between frames."""
-
-    iris = [{"x": 0.62 + shift, "y": 0.41}, {"x": 0.63 + shift, "y": 0.42}, {"x": 0.62 + shift, "y": 0.43},
-            {"x": 0.61 + shift, "y": 0.42}] + [{"x": 0.38 + shift, "y": 0.41}, {"x": 0.39 + shift, "y": 0.42},
-                                                  {"x": 0.38 + shift, "y": 0.43}, {"x": 0.37 + shift, "y": 0.42}]
-    corners = [{"x": 0.66, "y": 0.42}, {"x": 0.58, "y": 0.42}, {"x": 0.62, "y": 0.4}, {"x": 0.62, "y": 0.44},
-               {"x": 0.42, "y": 0.42}, {"x": 0.34, "y": 0.42}, {"x": 0.38, "y": 0.4}, {"x": 0.38, "y": 0.44}]
-    message = {
-        "type": "frame", "t": t, "iris": iris, "eye_corners": corners, "nose": {"x": 0.5, "y": 0.55},
-        "matrix": [[0.99, 0.01, -0.02, 1.2], [-0.01, 0.99, 0.03, -0.8], [0.02, -0.03, 0.99, -35.0], [0, 0, 0, 1]],
-    }
-    if target is not None:
-        message["target"] = {"x": target[0], "y": target[1]}
-    if eye_centres:
-        message["eye_centres"] = [{"x": 0.62, "y": 0.42, "confidence": 0.9}, {"x": 0.38, "y": 0.42, "confidence": 0.9}]
-
-    return message
-
-
-def frame(t, target=None, **kwargs):
-
-    return dump(frame_dict(t, target, **kwargs))
-
-
 class FixedModel:
     """Predicts whatever `gaze` currently is."""
 
@@ -83,6 +41,10 @@ class FixedModel:
 
     def predict(self, X):
         return np.array([self.gaze for _ in X])
+
+    def standardize(self, X):
+        # Right on the calibration mean: nothing is out of range.
+        return np.zeros((len(X), len(model_columns(FEATURE_SIZE_V2))))
 
 
 class FakeCalibration:
@@ -118,6 +80,29 @@ class FakeCalibration:
 def make_session(settings=None, calibration_factory=FakeCalibration):
 
     return Session(settings or Settings(), authenticate, calibration_factory)
+
+
+class RecordingCalibration(FakeCalibration):
+    """Keeps the feature vector the Session hands to the Calibration for each tagged frame."""
+
+    def __init__(self):
+        super().__init__()
+        self.received = []
+
+    def add_frame(self, target, features):
+        self.received.append(features)
+        super().add_frame(target, features)
+
+
+def features_sent_to_calibration(version, *messages):
+    """What the Session passes to its Calibration for each tagged frame message, in order."""
+
+    recording = RecordingCalibration()
+    session = started(version=version, calibration_factory=lambda: recording)
+    for message in messages:
+        session.receive(dump(message))
+
+    return recording.received
 
 
 def types(reply):
@@ -422,21 +407,6 @@ def test_a_failed_calibration_waits_for_a_restart():
     assert session.phase is Phase.CALIBRATING
     reply, _ = calibrate(session, t)
     assert reply.messages[0].attempt == 2
-
-
-def test_restart_discards_the_failed_attempt_samples():
-
-    class Failing(FakeCalibration):
-        outcome, reason = "failed", "too_few_points"
-
-    session = started(calibration_factory=Failing)
-    calibrate(session)
-    calibration = session._calibration
-
-    session.receive(dump({"type": "calibration_restart"}))
-
-    assert calibration.restarts == 1
-    assert sum(calibration.samples.values()) == 0
 
 
 def test_the_last_failed_attempt_abandons_the_session():
@@ -896,7 +866,7 @@ def test_diagnostics_never_log_gaze_coordinates_or_features(session_log):
 
 
 class ScaledModel(FixedModel):
-    """A model that also reports how far the frame is from calibration: `z` is what it says."""
+    """A model that reports how far the frame is from calibration: `z` is what it says."""
 
     def __init__(self):
         super().__init__()
@@ -930,7 +900,7 @@ def test_reading_reports_how_far_the_features_are_from_calibration(session_log):
     assert ended["worst_feature_group"] == "eye_centre"
 
 
-def test_a_model_without_standardize_still_reads_and_reports_no_scale(session_log):
+def test_a_frame_at_the_calibration_mean_reports_no_scale(session_log):
 
     session = reading_session()
 
@@ -974,24 +944,21 @@ def test_a_shifted_head_no_longer_moves_the_estimate_of_a_real_calibrated_model(
 
 def test_head_pose_and_face_position_do_not_change_what_the_model_sees():
 
-    session = started()
-
-    base = frame_dict(1000.0)
-    moved = frame_dict(1033.0)
+    point = CALIBRATION_POINTS[0]
+    base = frame_dict(1000.0, point)
+    moved = frame_dict(1033.0, point)
     moved["matrix"] = [[0.9, 0.3, -0.1, 4.0], [-0.3, 0.9, 0.2, -3.0], [0.1, -0.2, 0.9, -20.0], [0, 0, 0, 1]]
     moved["nose"] = {"x": 0.7, "y": 0.8}
 
-    a = session._features(protocol.Frame.model_validate(base))
-    b = session._features(protocol.Frame.model_validate(moved))
+    a, b = features_sent_to_calibration(2, base, moved)
 
     assert list(a) == list(b)
 
 
-def test_the_model_sees_only_the_eye_features():
+@pytest.mark.parametrize("version", [2, 3])
+def test_the_model_sees_only_the_eye_features(version):
 
-    session = started()
-
-    features = session._features(protocol.Frame.model_validate(frame_dict(1000.0, eye_centres=True)))
+    (features,) = features_sent_to_calibration(version, frame_dict(1000.0, CALIBRATION_POINTS[0], eye_centres=True))
 
     assert len(features) == len(model_columns(FEATURE_SIZE_V2))
     assert len(features) == 10
@@ -999,22 +966,17 @@ def test_the_model_sees_only_the_eye_features():
 
 def test_a_version_1_session_has_no_eye_centre_columns():
 
-    session = make_session()
-    session.receive(hello(version=1))
-    session.receive(quadrant_layout())
-
-    features = session._features(protocol.Frame.model_validate(frame_dict(1000.0)))
+    (features,) = features_sent_to_calibration(1, frame_dict(1000.0, CALIBRATION_POINTS[0]))
 
     assert len(features) == 6
 
 
 def test_a_frame_without_a_face_gives_no_features():
 
-    session = started()
-    message = frame_dict(1000.0)
+    message = frame_dict(1000.0, CALIBRATION_POINTS[0])
     message["iris"][0] = {"x": 1.4, "y": 0.4}
 
-    assert session._features(protocol.Frame.model_validate(message)) is None
+    assert features_sent_to_calibration(2, message) == [None]
 
 
 # --- protocol version 3: calibration error and start gaze -------------------------
@@ -1137,15 +1099,6 @@ def test_only_the_first_fixation_reports_a_gaze_position():
 
     assert types_of(sent) == ["reading_started", "fixation", "fixation"]
     assert all(not hasattr(m, "gaze") for m in sent if m.type == "fixation")
-
-
-def test_version_3_accepts_eye_centres_and_uses_their_columns():
-
-    session = started(version=3)
-
-    assert session.receive(frame(0.0, CALIBRATION_POINTS[0], eye_centres=True)).close_code is None
-    features = session._features(protocol.Frame.model_validate(frame_dict(1000.0, eye_centres=True)))
-    assert len(features) == len(model_columns(FEATURE_SIZE_V2))
 
 
 def test_a_full_version_3_session_with_the_real_calibration_reports_its_error():

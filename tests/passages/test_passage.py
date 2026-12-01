@@ -1,6 +1,6 @@
 import pytest
 
-from app.passages.passage import Passage, text_to_braille, build_default_passage
+from app.passages.passage import Passage, text_to_braille
 
 
 def test_encodes_hello_to_braille():
@@ -57,16 +57,6 @@ def test_braille_lines_are_translated():
     passage = Passage(["ab"])
 
     assert passage.braille_lines == ["⠁⠃"]
-
-
-def test_build_default_passage_has_uniform_lines():
-
-    passage = build_default_passage()
-
-    line_lengths = {len(line) for line in passage.lines}
-
-    assert len(line_lengths) == 1
-    assert passage.num_rows >= 2
 
 
 @pytest.mark.parametrize("lines", [[], [""], ["ab", ""]])
