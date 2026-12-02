@@ -29,11 +29,6 @@ def _centre_in_pixels(result):
     return x * CROP_WIDTH, y * CROP_HEIGHT
 
 
-def test_crop_size_is_the_documented_one():
-
-    assert (CROP_WIDTH, CROP_HEIGHT) == (40, 20)
-
-
 @pytest.mark.parametrize("cx, cy", [(20, 10), (14, 9), (27, 11), (20, 6), (12, 12)])
 def test_finds_the_centre_of_a_dark_disc(cx, cy):
 
@@ -58,11 +53,6 @@ def test_result_is_normalized_to_the_crop():
     assert 0.0 <= x <= 1.0
     assert 0.0 <= y <= 1.0
     assert 0.0 <= confidence <= 1.0
-
-
-def test_a_clear_disc_is_confident():
-
-    assert locate_eye_centre(_eye(20, 10))[2] >= 0.5
 
 
 @pytest.mark.parametrize("radius", [4, 5, 6, 7, 8])

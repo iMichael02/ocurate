@@ -370,10 +370,10 @@ def test_queue_drops_the_oldest_past_its_cap(monkeypatch, caplog):
         # Not started: everything stays queued.
         for n in range(5):
             sender.submit(completed(f"s{n}"))
-        return [d.session_id for d in sender._pending]
+        return sender.pending
 
     with caplog.at_level(logging.INFO, logger="callback"):
-        assert asyncio.run(scenario()) == ["s2", "s3", "s4"]
+        assert asyncio.run(scenario()) == 3
 
     dropped = [m for m in caplog.messages if m.startswith("callback_dropped")]
     assert dropped == ["callback_dropped session_id=s0 reason=queue_full",

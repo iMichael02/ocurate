@@ -433,10 +433,7 @@ class Session:
             return Reply()
 
         row = np.asarray(features, dtype=float).reshape(1, -1)
-        standardize = getattr(self._model, "standardize", None)
-
-        if standardize is not None:
-            self._stats.feature_scale(standardize(row)[0], self._model_columns())
+        self._stats.feature_scale(self._model.standardize(row)[0], self._model_columns())
 
         gaze = self._model.predict(row)[0]
         gaze = self._smoother.update(gaze)

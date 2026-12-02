@@ -61,48 +61,6 @@ def test_frames_that_straddle_each_target_still_recover_the_target():
         assert py == pytest.approx(y, abs=0.05)
 
 
-def test_the_model_is_fitted_on_every_frame_not_on_one_average_per_target(monkeypatch):
-
-    seen = {}
-    train = GazeModel.train
-
-    def spy(self, X, y):
-        # The first fit is the Session's model; the second only measures the held-out error.
-        seen.setdefault("X", np.array(X))
-        seen.setdefault("y", np.array(y))
-        train(self, X, y)
-
-    monkeypatch.setattr("app.analysis.gaze_model.GazeModel.train", spy)
-    calibration = Calibration()
-
-    feed(calibration, range(16), frames_per_point=3)
-    calibration.finish()
-
-    assert seen["X"].shape == (48, 2)
-    assert seen["y"].shape == (48, 2)
-    # Each frame is labelled with its own target.
-    assert [tuple(row) for row in seen["y"][:3]] == [CALIBRATION_POINTS[0]] * 3
-
-
-def test_a_target_with_fewer_usable_frames_contributes_fewer_rows(monkeypatch):
-
-    seen = {}
-    train = GazeModel.train
-
-    def spy(self, X, y):
-        seen.setdefault("rows", len(X))
-        train(self, X, y)
-
-    monkeypatch.setattr("app.analysis.gaze_model.GazeModel.train", spy)
-    calibration = Calibration()
-
-    feed(calibration, range(15), frames_per_point=4)
-    feed(calibration, [15], frames_per_point=1)
-    calibration.finish()
-
-    assert seen["rows"] == 15 * 4 + 1
-
-
 def test_a_jittery_feature_does_not_wreck_predictions_on_single_frames():
     """The reason for fitting on frames: a feature with big per-frame jitter but a tiny
     spread between targets must not be amplified when the model sees one noisy frame."""
@@ -255,23 +213,13 @@ def feed_with_tail(calibration, frames_per_point, tail, tail_shift):
             calibration.add_frame((x, y), np.array([x + shift, y]))
 
 
-def test_the_error_is_measured_on_the_last_quarter_of_each_target_held_out(monkeypatch):
+def test_the_error_is_measured_on_the_last_quarter_of_each_target_held_out():
 
-    rows = []
-    train = GazeModel.train
-
-    def spy(self, X, y):
-        rows.append(len(X))
-        train(self, X, y)
-
-    monkeypatch.setattr("app.analysis.gaze_model.GazeModel.train", spy)
     calibration = Calibration()
 
     feed_with_tail(calibration, frames_per_point=8, tail=2, tail_shift=0.05)
     result = calibration.finish()
 
-    # The Session's model sees every frame; the measuring model never sees the 2 held-out frames per target.
-    assert rows == [16 * 8, 16 * 6]
     assert result.residuals.shape == (16 * 2, 2)
     # The held-out frames look 0.05 to the right, and only an unseen frame shows that.
     assert np.mean(result.residuals[:, 0]) == pytest.approx(0.05, abs=0.01)

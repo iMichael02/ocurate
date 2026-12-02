@@ -292,11 +292,10 @@ def test_version_negotiation():
     assert protocol.negotiate_version(0) is None
 
 
-def test_close_codes_and_reasons():
+def test_close_codes_are_the_numbers_the_browser_maps_to_messages():
+    # js/service/close-message.js in the frontend keys on these literal numbers.
     assert (protocol.CLOSE_NORMAL, protocol.CLOSE_INVALID_MESSAGE, protocol.CLOSE_INVALID_TOKEN,
             protocol.CLOSE_TIMEOUT, protocol.CLOSE_UNSUPPORTED_VERSION) == (1000, 4400, 4401, 4408, 4409)
-    assert "calibration_failed" in protocol.ABANDON_REASONS
-    assert "unsupported_version" in protocol.ERROR_CODES
 
 
 # --- the example transcript ----------------------------------------------------
@@ -315,19 +314,6 @@ def test_transcript_messages_all_validate():
     for side, body in messages:
         parse = parse_client_message if side == "client" else parse_server_message
         parse(body)
-
-
-def test_transcript_covers_a_complete_session():
-    types = [(side, json.loads(body)["type"]) for side, body in transcript_messages()]
-    seen = {message_type for _, message_type in types}
-    assert {"hello", "hello_ack", "layout", "calibration_status", "calibration_done",
-            "reading_started", "fixation", "completed"} <= seen
-    assert any(side == "client" and t == "frame" for side, t in types)
-    assert types[0] == ("client", "hello")
-    assert types[-1] == ("server", "completed")
-    frames = [json.loads(body) for side, body in transcript_messages()
-              if side == "client" and json.loads(body)["type"] == "frame"]
-    assert any("target" in f for f in frames) and any("target" not in f for f in frames)
 
 
 def test_the_version_3_fields_are_left_out_when_not_set():

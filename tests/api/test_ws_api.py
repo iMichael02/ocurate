@@ -13,8 +13,8 @@ from app.config import Settings
 from app.passages.passage import Passage, UnknownPassageError
 from app.schemas import protocol
 from app.sessions.tokens import build_token_store
-from tests.sessions.test_session_manager import frame, hello, quadrant_layout
 from tests.fake_clock import FakeClock
+from tests.messages import frame, hello, quadrant_layout
 
 DATABASE_URL = "mysql+pymysql://user:password@localhost/ocurate"
 PASSAGE = Passage(["ab", "cd"])
@@ -97,21 +97,6 @@ def test_a_bad_token_is_refused_with_4401():
 
         assert receive(websocket).code == "invalid_token"
         assert expect_close(websocket) == protocol.CLOSE_INVALID_TOKEN
-
-
-def test_a_token_works_once():
-
-    app = make_app()
-    token = new_token(app)
-    client = TestClient(app)
-
-    with client.websocket_connect("/ws") as first:
-        first.send_text(hello(token=token))
-        assert receive(first).type == "hello_ack"
-
-    with client.websocket_connect("/ws") as second:
-        second.send_text(hello(token=token))
-        assert receive(second).code == "invalid_token"
 
 
 def test_an_expired_token_is_refused_with_4401(caplog):

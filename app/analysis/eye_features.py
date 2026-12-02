@@ -12,12 +12,6 @@ RIGHT_IRIS = [469, 470, 471, 472]
 LEFT_EYE_CORNERS = {"left": 362, "right": 263, "top": 386, "bottom": 374}
 RIGHT_EYE_CORNERS = {"left": 133, "right": 33, "top": 159, "bottom": 145}
 
-NOSE_TIP = 1
-
-IRIS_IDS = LEFT_IRIS + RIGHT_IRIS
-EYE_CORNER_IDS = [LEFT_EYE_CORNERS[k] for k in ("left", "right", "top", "bottom")] + \
-                 [RIGHT_EYE_CORNERS[k] for k in ("left", "right", "top", "bottom")]
-
 FEATURE_SIZE = 20
 
 # Protocol version 2 appends the browser's eye centre (Timm & Barth) per eye,

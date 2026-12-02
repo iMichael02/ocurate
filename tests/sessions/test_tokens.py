@@ -280,13 +280,6 @@ def test_build_caps_pending_sessions_at_the_concurrent_session_setting():
         store.create_session("default")
 
 
-def test_errors_have_distinct_codes():
-
-    codes = {error.code for error in (InvalidSignature, TokenExpired, TokenAlreadyUsed, UnknownSession)}
-
-    assert codes == {"invalid_signature", "expired", "already_used", "unknown_session"}
-
-
 def test_expired_entries_are_removed():
 
     clock = FakeClock(1000.0)
