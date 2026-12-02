@@ -106,10 +106,14 @@ class Calibration:
     a held-out estimate of its error (held_out_residuals). (Fitting on
     one average per target would teach the model clean inputs, and it would
     then amplify the frame-to-frame jitter of single frames at reading time.)
-    A frame with features None (no face) counts for nothing."""
+    A frame with features None (no face) counts for nothing.
 
-    def __init__(self):
+    `model_factory` builds the model to fit; the default is the shipped `GazeModel`. The benchmark passes
+    another to compare candidates."""
 
+    def __init__(self, model_factory=GazeModel):
+
+        self._model_factory = model_factory
         self.restart()
 
     def restart(self):
@@ -169,7 +173,7 @@ class Calibration:
             return CalibrationResult(points, "failed", "missing_row_or_column", None)
 
         # The Session's model is fitted on every frame; the held-out model only measures.
-        model = GazeModel()
+        model = self._model_factory()
         model.train(np.array(X), np.array(y))
 
         # The figure is optional: if measuring it fails, the calibration still succeeds without it.
