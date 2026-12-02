@@ -39,6 +39,7 @@
 | REQ-03 | **Real-time capture.** Per-frame processing in the browser is fast enough to keep up with the webcam, including the eye-centre step. | Performance efficiency | Median ≤ 33 ms per frame on the client's laptop. Eye centres add ≤ 3 ms. | Slow frames mean fewer gaze samples. | ☐ |
 | REQ-04 | **Privacy.** No face image, crop or landmark leaves the browser or is stored or logged. Only computed coordinates are sent. | Security & confidentiality | 0 images, crops or landmarks stored or logged. | Faces are biometric data, and the client forbids storing user images. | ☐ |
 | REQ-05 | **Real-service interoperability.** Frontend and backend work together end to end, without the frontend's mock mode. | Compatibility | One full Session without mock: 0 protocol errors, ends `completed`. | Results must come from the real service, not a simulation. | ☐ |
+| REQ-06 | **Gaze accuracy.** The gaze model puts a fixation on the Braille Cell the Learner is looking at, because that decides Reading Speed and the secondary metrics. The threshold comes from the measured baseline, not a guess. | Functional suitability | Cell accuracy on held-out Learners (share of fixation frames on the correct Cell), also mean error in degrees and % of screen. Threshold: **to be set from the baseline** (docs/gaze-benchmark.md). | A model that cannot tell neighbouring Cells apart makes Reading Speed meaningless. | ☐ |
 
 ## 2. Verification (Q2 → Q3)
 
@@ -52,9 +53,10 @@
 | ------ | ------------------- | -------------- | ---- | ----- | ------ | -------- |
 | REQ-01 | **Golden-value tests.** Compare the computed features with vectors recorded from the reference implementation (`tests/analysis/test_eye_features.py`, `test/eye-centre.test.js`). | Every case within the REQ-01 tolerances. | Automatic | Utkarsh, Maniya | ✅ | `pytest` 576 and `npm test` 60 passed on the last commits of the week of 16/11 (`0fde80a`, `ocurate-fe` `7e4f17b`), run 2026-11-30. Gap: the v2 eye-centre features have no stored-value test. |
 | REQ-02 | **Unit tests.** Feed bad landmarks or matrix, run Calibration with 11 vs 12 targets, with a missing row or column, and with a retry. | All tests pass. | Automatic | Minh | ✅ | `pytest` 576 passed on `0fde80a` (week of 16/11), run 2026-11-30. |
-| REQ-03 | **Browser benchmark.** Time `detect()` with and without eye centres over 100 frames. | Median within the REQ-03 thresholds. | Each sprint | Utkarsh, Alexiane | ⚠️ | Measured 2026-11-17 (Chrome 157, Linux, 12 cores, 200 frames each, face in view): `detect()` median 11.4 ms without eye centres, 17.8 ms with (p95 19.1 ms). **Median ≤ 33 ms passes. Eye centres add 6.4 ms, over the ≤ 3 ms limit.** One machine, not the client's laptop. The measuring tool is in ocurate #26, not merged. |
+| REQ-03 | **Browser benchmark.** Time `detect()` with and without eye centres over 100 frames. | Median within the REQ-03 thresholds. | Each sprint | Utkarsh, Alexiane | ⚠️ | Measured 2026-11-17 (Chrome 157, Linux, 12 cores, 200 frames each, face in view): `detect()` median 11.4 ms without eye centres, 17.8 ms with (p95 19.1 ms). **Median ≤ 33 ms passes. Eye centres add 6.4 ms, over the ≤ 3 ms limit.** One machine, not the client's laptop. Measured with `python -m benchmark.browser_timing` and its earlier page, now in `ocurate-fe` as `benchmark/timing.html` and not re-measured there. Earlier: 15.2 → 23.1 ms on a dev machine; 0.51 ms per crop in Node. |
 | REQ-04 | **Network and log inspection.** Check the browser network panel during one Session, and run `tests/test_log_setup.py`. | Only protocol fields are sent, and no landmarks appear in logs. | Before demo | Minh, Maniya | ⚠️ | Log tests pass on `0fde80a`, run 2026-11-30, including one that the calibration error is not logged. Network check not run. |
 | REQ-05 | **End-to-end run.** Run frontend and backend together through one full Session, with mock mode off. | Session ends `completed` with 0 protocol errors. | Before integration demo | Whole team | ⏳ Not run yet | Not run. The old note "WebSocket endpoint not written yet" is out of date: `ws_api.py` and its tests now exist (see §3). |
+| REQ-06 | **Offline benchmark.** Replay recorded calibration and reading frames through the service's pipeline with a fixed learner-level split (`python -m benchmark.run --data benchmark/data`). Report per condition: lighting, glasses, distance, webcam, head movement. | Cell accuracy at or above the threshold, no condition worse than the baseline. | Before demo | Backend dev | ⚠️ | Harness, metric and recording script are done. Measured on **one Learner, five sessions** (2026-11-17): baseline cell accuracy 19.2 % (8.6 to 34.1 %), error 17.3 % of the screen, about 3.8°. No candidate improves on it reliably (best, `clip-to-screen`, +1.4 points, below the +2 rule). Threshold **not set**: no other people to record, so no held-out Learner and no condition subgroups. Details: docs/gaze-benchmark.md. |
 
 > Status: ⏳ not run yet · ✅ pass · ⚠️ partial · ❌ fail (say what you'll do about it in §3)
 
@@ -88,20 +90,28 @@ Week of 26/10 — Current planning week
 ### Week of 16/11
 
 - Added: gaze accuracy in every Session (protocol v3, ocurate #27 and ocurate-fe #13, merged 19/11): the Learner sees a held-out calibration error after Calibration and in the results, with an optional mouse cursor check. The service neither stores nor logs the figure.
+- Added: REQ-06 (gaze accuracy), an offline gaze benchmark (`benchmark/`, docs/gaze-benchmark.md: metric, replay harness that reuses the service's pipeline, fixed learner-level split, 16 candidate improvements, all off in the service) and a recording script (`benchmark/record.py`).
 - Changed: run instructions and live-mode troubleshooting in both READMEs, scrolling start screen and reading-order hint (#25, ocurate-fe #11); frontend JavaScript split into modules (ocurate-fe #12); §1 and §2 reworded (#24).
 - Checked: on the week's last commits, run 2026-11-30: `pytest` 576 passed, `npm test` 60 passed, `ruff` passed. CI passed on both commits.
-- Measured, in ocurate #26 (open, not merged): offline gaze benchmark on one Learner, five sessions. Baseline cell accuracy 19.2 %, error about 3.8°, and none of 16 candidates improves it reliably. It proposes REQ-06 (gaze accuracy), with no threshold yet.
-- Failed: REQ-03 eye centres add 6.4 ms against a 3 ms limit; the 33 ms median limit passes.
-- Not done: no full real-service Session recorded (REQ-05), no network-panel check (REQ-04), no golden test for the v2 vector (REQ-01).
+- Measured: one Learner, five sessions. Baseline cell accuracy 19.2 % (8.6 to 34.1 % between sessions), error about 3.8° (17.3 % of the screen), so the model often lands a Cell or more away. The error on the calibration points it was fitted on is already 11 to 16 %, and reading is no worse than an unseen calibration target. The loss is not drift, it is that the eye features cannot separate gaze positions at Cell width.
+- Found: none of the 16 candidates improves it reliably. `clip-to-screen` is the only one that gains in every session (+1.4 points on average, below the +2 rule). Head pose, polynomial, kernel and v2 eye-centre options are worse or mixed. Nothing is adopted and the shipped model is unchanged.
+- Measured (REQ-03): `detect()` in the browser takes a median 11.4 ms without eye centres and 17.8 ms with them (p95 19.1 ms), so the 33 ms median limit holds. Eye centres add 6.4 ms against the 3 ms limit, which fails. The achieved rate was 24 fps, not 30: probably the frontend's frame cap skipping frames on a 60 Hz display (not tested), not processing time.
+- Not done: other people (none available), so no held-out Learner, no condition subgroups and no REQ-06 threshold; no full real-service Session recorded (REQ-05), no network-panel check (REQ-04), no golden test for the v2 vector (REQ-01).
 - Shown to client: _to be filled in by the team._
-- Next: run the real-service Session and update REQ-05, add the v2 golden test, reduce the eye-centre cost, and review #26.
+- Next: run the real-service Session and update REQ-05, add the v2 golden test, reduce the eye-centre cost, and review #26. A better eye representation (pretrained backbone, ADR 0001) as a separate ticket, and recordings of other people whenever possible.
+
+### Week of 30/11
+
+- Changed: the benchmark's recorder and timing pages moved to `ocurate-fe` (`benchmark/`), so this repo holds no HTML, CSS or JavaScript. The local servers here answer only the frontend's origin; the HTTP contract is in docs/gaze-benchmark.md. Pull requests: ocurate #26 and ocurate-fe #14, to be merged together.
+- Checked: on 2026-11-30, after merging `main`: `pytest` 648 passed, `npm test` 66 passed. Both servers and pages run together in headless Chrome with a fake camera and synthetic face frames.
+- Not done: no recording or timing run with the new pages on a real camera.
 
 ## 4. Data & confidentiality rules
 
 > Fill this in once and keep it up to date. It is part of Q1 (security) and protects you on CP2.
 
-- Data that must **never** be committed (paths, file types): Image files excluding .svg and .ico
+- Data that must **never** be committed (paths, file types): Image files excluding .svg and .ico; gaze benchmark recordings (`benchmark/data/*.json`, face landmarks)
 - Where the data actually lives (who has access): MySQL database
 - Tools/services **not** allowed by the client (e.g. public AI services): None
-- Personal data involved (GDPR) and how it is handled: Client only send calculated coordinates of points of interests to the server. No user image is stored.
+- Personal data involved (GDPR) and how it is handled: Client only send calculated coordinates of points of interests to the server. No user image is stored. Exception: the offline gaze benchmark records the face landmarks of a Learner who gave written consent, from a separate recording session, into a local file (mode 0600, ignored by git) that is deleted when the consent period ends (docs/gaze-benchmark.md).
 - Matching `.gitignore` entries are in place: Yes
